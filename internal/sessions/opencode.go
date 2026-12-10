@@ -215,14 +215,29 @@ func ms(n int64) time.Time {
 // its path is the database's and #<session id>, its size the count of its
 // messages and its time that of the latest change to one; from the files
 // its own file's path, the sum of its messages' sizes and the latest time.
+// Any isolated OpenResearch OpenCode databases are appended read-only.
 func openCodeFiles() []file {
 	if !Reads("opencode") {
 		return nil
 	}
-	if db := openCodeDB(); fileExists(db) {
-		return openCodeDBFiles("opencode", db)
+	primary := openCodeDB()
+	var out []file
+	if fileExists(primary) {
+		out = openCodeDBFiles("opencode", primary)
+	} else {
+		out = openCodeJSONFiles(filepath.Join(OpenCodeDir(), "storage"))
 	}
-	return openCodeJSONFiles(filepath.Join(OpenCodeDir(), "storage"))
+	for _, db := range openResearchOpenCodeDBs() {
+		if !fileExists(db) || sameDir(primary, db) {
+			continue
+		}
+		fs := openCodeDBFiles("opencode", db)
+		for i := range fs {
+			fs[i].readOnly = true
+		}
+		out = append(out, fs...)
+	}
+	return out
 }
 
 func fileExists(p string) bool {

@@ -168,6 +168,8 @@ var Vars = []string{
 	"CURSOR_CONFIG_DIR", "CURSOR_DATA_DIR",
 	// OpenCode and OpenChamber
 	"OPENCODE_CONFIG_DIR", "OPENCODE_DB", "OPENCHAMBER_DATA_DIR",
+	// OpenResearch's data folder (its isolated agent homes under agents/)
+	"ORX_DATA_DIR",
 	// Kiro Crew's home, and the adapters it runs Codex, Claude Code and Pi
 	// through
 	"KIROCREW_HOME", "CODEX_ACP_BIN", "CLAUDE_AGENT_ACP_BIN", "PI_ACP_BIN",

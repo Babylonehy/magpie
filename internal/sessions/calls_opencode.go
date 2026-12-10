@@ -37,32 +37,67 @@ var ocCallList struct {
 	files []file
 }
 
-// openCodeCallFiles are OpenCode's sessions as call sources.
+// openCodeCallFiles are OpenCode's sessions as call sources, across both the
+// user's OpenCode database (or legacy storage/) and any isolated OpenResearch
+// OpenCode databases.
 func openCodeCallFiles() []file {
 	if !Reads("opencode") {
 		return nil
 	}
-	path := openCodeDB()
-	if !fileExists(path) {
-		return openCodeJSONFiles(filepath.Join(OpenCodeDir(), "storage"))
+	primary := openCodeDB()
+	hasPrimary := fileExists(primary)
+	var dbs []string
+	if hasPrimary {
+		dbs = append(dbs, primary)
 	}
-	stamp := ocStamp(path)
+	for _, db := range openResearchOpenCodeDBs() {
+		if !fileExists(db) || (hasPrimary && sameDir(primary, db)) {
+			continue
+		}
+		dbs = append(dbs, db)
+	}
+	var jsonFiles []file
+	if !hasPrimary {
+		jsonFiles = openCodeJSONFiles(filepath.Join(OpenCodeDir(), "storage"))
+	}
+	if len(dbs) == 0 {
+		return jsonFiles
+	}
+	var sb strings.Builder
+	for _, p := range dbs {
+		sb.WriteString(ocStamp(p))
+		sb.WriteByte('\n')
+	}
+	stamp := sb.String()
 	ocCallList.Lock()
 	defer ocCallList.Unlock()
 	if stamp != "" && stamp == ocCallList.stamp {
-		return append([]file(nil), ocCallList.files...)
+		if len(jsonFiles) == 0 {
+			return append([]file(nil), ocCallList.files...)
+		}
+		return append(jsonFiles, ocCallList.files...)
 	}
 	var out []file
 	// the size is the sum of the messages' times as well as their count, so
 	// an older message written again tells too, not only the latest
-	withOCCallDB(path, func(db *sql.DB) {
-		out = openCodeDBFilesIn("opencode", path, db, "COUNT(m.id) + COALESCE(SUM(m.time_updated), 0)")
-	})
-	for i := range out {
-		out[i].w().oc = nil // the handle is not kept; a read opens it again
+	for i, path := range dbs {
+		readOnly := !hasPrimary || i > 0
+		withOCCallDB(path, func(db *sql.DB) {
+			fs := openCodeDBFilesIn("opencode", path, db, "COUNT(m.id) + COALESCE(SUM(m.time_updated), 0)")
+			for j := range fs {
+				fs[j].w().oc = nil // the handle is not kept; a read opens it again
+				if readOnly {
+					fs[j].readOnly = true
+				}
+			}
+			out = append(out, fs...)
+		})
 	}
 	ocCallList.stamp, ocCallList.files = stamp, out
-	return append([]file(nil), out...)
+	if len(jsonFiles) == 0 {
+		return append([]file(nil), out...)
+	}
+	return append(jsonFiles, out...)
 }
 
 // ocStamp is what tells OpenCode's database changed: it and its WAL's sizes

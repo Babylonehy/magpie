@@ -55,12 +55,15 @@ func traceOCParts(f file, mid string, budget *int64) [][]byte {
 func (r *TraceReader) pollOpenCode(bodies bool, budget *int64) []TraceSpan {
 	// Unchanged SQLite/WAL files need no queries. Opening a new connection for
 	// data_version would reset its baseline, so use both files' stat identities.
-	dbPath := openCodeDB()
-	if fileExists(dbPath) {
-		if info, err := os.Stat(dbPath); err == nil {
+	primary := openCodeDB()
+	hasPrimary := fileExists(primary)
+	var out []TraceSpan
+	if hasPrimary {
+		if info, err := os.Stat(primary); err == nil {
 			if r.ocInfo != nil && !os.SameFile(r.ocInfo, info) {
+				prefix := "opencode:" + primary + "#"
 				for key := range r.snapshots {
-					if strings.HasPrefix(key, "opencode:") {
+					if strings.HasPrefix(key, prefix) {
 						delete(r.snapshots, key)
 					}
 				}
@@ -69,16 +72,55 @@ func (r *TraceReader) pollOpenCode(bodies bool, budget *int64) []TraceSpan {
 			r.ocInfo = info
 		}
 		var stamp [4]int64
+		for i, path := range []string{primary, primary + "-wal"} {
+			if info, err := os.Stat(path); err == nil {
+				stamp[i*2], stamp[i*2+1] = info.Size(), info.ModTime().UnixNano()
+			}
+		}
+		if r.ocStamp != stamp || r.ocPending {
+			spans, pending := r.pollOpenCodeDB(primary, bodies, budget)
+			r.ocStamp, r.ocPending = stamp, pending
+			out = append(out, spans...)
+		}
+	}
+	for _, dbPath := range openResearchOpenCodeDBs() {
+		if !fileExists(dbPath) || (hasPrimary && sameDir(primary, dbPath)) {
+			continue
+		}
+		if r.ocExtra == nil {
+			r.ocExtra = map[string]*ocTraceDBState{}
+		}
+		st := r.ocExtra[dbPath]
+		if st == nil {
+			st = &ocTraceDBState{}
+			r.ocExtra[dbPath] = st
+		}
+		if info, err := os.Stat(dbPath); err == nil {
+			if st.info != nil && !os.SameFile(st.info, info) {
+				prefix := "opencode:" + dbPath + "#"
+				for key := range r.snapshots {
+					if strings.HasPrefix(key, prefix) {
+						delete(r.snapshots, key)
+					}
+				}
+				st.stamp = [4]int64{}
+			}
+			st.info = info
+		}
+		var stamp [4]int64
 		for i, path := range []string{dbPath, dbPath + "-wal"} {
 			if info, err := os.Stat(path); err == nil {
 				stamp[i*2], stamp[i*2+1] = info.Size(), info.ModTime().UnixNano()
 			}
 		}
-		if r.ocStamp == stamp && !r.ocPending {
-			return nil
+		if st.stamp == stamp && !st.pending {
+			continue
 		}
-		out, pending := r.pollOpenCodeDB(dbPath, bodies, budget)
-		r.ocStamp, r.ocPending = stamp, pending
+		spans, pending := r.pollOpenCodeDBAt(dbPath, &st.next, bodies, budget)
+		st.stamp, st.pending = stamp, pending
+		out = append(out, spans...)
+	}
+	if hasPrimary {
 		return out
 	}
 	files := openCodeJSONFiles(filepath.Join(OpenCodeDir(), "storage"))
@@ -99,7 +141,6 @@ func (r *TraceReader) pollOpenCode(bodies bool, budget *int64) []TraceSpan {
 	}
 	files = traceOpenCodeWindow(files)
 	seen := map[string]bool{}
-	var out []TraceSpan
 	for _, f := range files {
 		path := "opencode:" + f.path
 		seen[path] = true
@@ -152,7 +193,7 @@ func (r *TraceReader) pollOpenCode(bodies bool, budget *int64) []TraceSpan {
 		s.size, s.mod = f.size, f.mod.Time()
 	}
 	for path := range r.snapshots {
-		if strings.HasPrefix(path, "opencode:") && !seen[path] {
+		if strings.HasPrefix(path, "opencode:") && !strings.Contains(path, "#") && !seen[path] {
 			delete(r.snapshots, path)
 		}
 	}

@@ -28,6 +28,10 @@ type ocTracePosition struct {
 }
 
 func (r *TraceReader) pollOpenCodeDB(path string, bodies bool, budget *int64) ([]TraceSpan, bool) {
+	return r.pollOpenCodeDBAt(path, &r.ocNext, bodies, budget)
+}
+
+func (r *TraceReader) pollOpenCodeDBAt(path string, ocNext *int, bodies bool, budget *int64) ([]TraceSpan, bool) {
 	db, err := provider.OpenReadOnly(path)
 	if err != nil {
 		return nil, true
@@ -54,9 +58,9 @@ func (r *TraceReader) pollOpenCodeDB(path string, bodies bool, budget *int64) ([
 	resumeSaved := false
 	start := 0
 	if len(files) > 0 {
-		start = r.ocNext % len(files)
+		start = *ocNext % len(files)
 	}
-	r.ocNext = 0
+	*ocNext = 0
 	for n := 0; n < len(files); n++ {
 		i := (start + n) % len(files)
 		f := files[i]
@@ -68,7 +72,7 @@ func (r *TraceReader) pollOpenCodeDB(path string, bodies bool, budget *int64) ([
 		if *budget <= 0 {
 			pending = true
 			if !resumeSaved {
-				r.ocNext = i
+				*ocNext = i
 				resumeSaved = true
 			}
 			continue
@@ -169,8 +173,9 @@ func (r *TraceReader) pollOpenCodeDB(path string, bodies bool, budget *int64) ([
 		}
 		state.trim()
 	}
+	prefix := "opencode:" + path + "#"
 	for key := range r.snapshots {
-		if strings.HasPrefix(key, "opencode:") && !seen[key] {
+		if strings.HasPrefix(key, prefix) && !seen[key] {
 			delete(r.snapshots, key)
 		}
 	}

@@ -264,6 +264,9 @@ func Found() []string {
 	for _, d := range ClaudeDirs() {
 		claude = append(claude, filepath.Join(d, "projects"))
 	}
+	for _, d := range openResearchClaudeDirs() {
+		claude = append(claude, filepath.Join(d, "projects"))
+	}
 	add("claude", claude...)
 	var desktop []string
 	for _, d := range callDesktopDirs() {
@@ -274,8 +277,12 @@ func Found() []string {
 	for _, h := range CodexDirs() {
 		codex = append(codex, filepath.Join(h, "sessions"), filepath.Join(h, "archived_sessions"))
 	}
+	for _, h := range openResearchCodexDirs() {
+		codex = append(codex, filepath.Join(h, "sessions"), filepath.Join(h, "archived_sessions"))
+	}
 	add("codex", codex...)
-	add("opencode", OpenCodeDir())
+	opencode := append([]string{OpenCodeDir()}, openResearchOpenCodeDBs()...)
+	add("opencode", opencode...)
 	add("pi", PiDir())
 	add("raft", filepath.Join(SlockDir(), "agents"))
 	cindy := cindySessionDirs()
@@ -301,7 +308,11 @@ func Found() []string {
 	add("codebuddy", filepath.Join(CodeBuddyDir(), "projects"))
 	add("omp", filepath.Join(OmpDir(), "sessions"))
 	add("droid", filepath.Join(FactoryDir(), "sessions"))
-	add("cursor", filepath.Join(CursorDir(), "chats"), filepath.Join(cursorDataDir(), "projects"), cursorEditorDB())
+	cursor := []string{filepath.Join(CursorDir(), "chats"), filepath.Join(cursorDataDir(), "projects"), cursorEditorDB()}
+	for _, d := range openResearchCursorDirs() {
+		cursor = append(cursor, filepath.Join(d, "chats"))
+	}
+	add("cursor", cursor...)
 	add("hermes", HermesDirs()...)
 	add("alma", almaDB())
 	add("openmausbot", ombDB())

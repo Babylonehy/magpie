@@ -273,7 +273,16 @@ func cursorFiles() []file {
 	if !Reads("cursor") {
 		return nil
 	}
-	paths, _ := filepath.Glob(filepath.Join(CursorDir(), "chats", "*", "*", "store.db"))
+	primary := CursorDir()
+	out := cursorCLIFilesIn(primary, false)
+	for _, dir := range openResearchExtraDirs([]string{primary}, openResearchCursorDirs()) {
+		out = append(out, cursorCLIFilesIn(dir, true)...)
+	}
+	return append(out, cursorEditorFiles(out)...)
+}
+
+func cursorCLIFilesIn(root string, readOnly bool) []file {
+	paths, _ := filepath.Glob(filepath.Join(root, "chats", "*", "*", "store.db"))
 	var out []file
 	for _, p := range paths {
 		dir := filepath.Dir(p)
@@ -281,7 +290,7 @@ func cursorFiles() []file {
 		if !safeID.MatchString(id) {
 			continue
 		}
-		f := file{agent: "cursor", key: "cursor:" + id, path: p, main: true}
+		f := file{agent: "cursor", key: "cursor:" + id, path: p, main: true, readOnly: readOnly}
 		if !stat(&f) {
 			continue
 		}
@@ -301,7 +310,7 @@ func cursorFiles() []file {
 		}
 		out = append(out, f)
 	}
-	return append(out, cursorEditorFiles(out)...)
+	return out
 }
 
 // pbFields reads a protobuf message's fields of one number that are bytes
@@ -455,9 +464,20 @@ func cursorTyped(parts []cursorPart) (typed, other string) {
 	return rest, ""
 }
 
+// isCursorEditorFile distinguishes Cursor editor transcripts (.jsonl or
+// state.vscdb#id) from Cursor CLI chat stores (store.db), including read-only
+// isolated CLI stores such as OpenResearch's.
+func isCursorEditorFile(f file) bool {
+	if f.m().editor != nil || f.m().loose || strings.HasSuffix(f.path, ".jsonl") {
+		return true
+	}
+	_, _, editorDB := cursorEditorDatabasePath(f.path)
+	return editorDB
+}
+
 // parseCursor reads a chat's store whole.
 func parseCursor(f file) *state {
-	if f.readOnly {
+	if isCursorEditorFile(f) {
 		return parseCursorEditor(f)
 	}
 	s := &state{Size: f.size, Mod: f.mod.UnixNano()}

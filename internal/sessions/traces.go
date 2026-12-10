@@ -61,6 +61,13 @@ type traceCursor struct {
 // TraceReader follows supported local agent stores modified since activation.
 // Existing lines establish ancestry, but events older than Since aren't emitted.
 // Deterministic IDs make resumed rollouts and copied session branches idempotent.
+type ocTraceDBState struct {
+	stamp   [4]int64
+	pending bool
+	info    os.FileInfo
+	next    int
+}
+
 type TraceReader struct {
 	visible    []TraceSession
 	identities *TraceSessionIndex
@@ -71,6 +78,7 @@ type TraceReader struct {
 	ocPending  bool
 	ocInfo     os.FileInfo
 	ocNext     int
+	ocExtra    map[string]*ocTraceDBState
 }
 
 func NewTraceReader(since time.Time) *TraceReader {
@@ -92,7 +100,11 @@ func traceLineFiles() []file {
 	// is shared (heldFiles)
 	files := slices.Concat(codexFiles(), piFiles())
 	claude := func(agent, dir string) { files = append(files, ccFiles(agent, dir)...) }
-	for _, d := range ClaudeDirs() {
+	ownClaude := ClaudeDirs()
+	for _, d := range ownClaude {
+		claude("claude", d)
+	}
+	for _, d := range openResearchExtraDirs(ownClaude, openResearchClaudeDirs()) {
 		claude("claude", d)
 	}
 	for _, dir := range desktopReadDirs() {

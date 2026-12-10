@@ -755,29 +755,42 @@ func ClaudeDir() string { return appdir.ClaudeDir() }
 func ClaudeDirs() []string { return appdir.ClaudeHomes() }
 
 // claudeFiles are the Claude Code session files of every folder
-// (ClaudeDirs), a session once: the same id kept in two folders (one
-// copied to the other) is counted under the first.
+// (ClaudeDirs, plus OpenResearch's isolated Claude homes read-only), a
+// session once: the same id kept in two folders (one copied to the other)
+// is counted under the first.
 func claudeFiles() []file {
 	dirs := ClaudeDirs()
-	switch len(dirs) {
-	case 0:
-		return nil
-	case 1:
-		return ccFiles("claude", dirs[0])
+	orx := openResearchExtraDirs(dirs, openResearchClaudeDirs())
+	if len(orx) == 0 {
+		switch len(dirs) {
+		case 0:
+			return nil
+		case 1:
+			return ccFiles("claude", dirs[0])
+		}
 	}
+	allDirs := append(slices.Clip(dirs), orx...)
+	ownCount := len(dirs)
 	// listed first, so the answer is made at its size: grown file by file
 	// it was ~1 MB a pass with a few folders, a pass every 10 s while the
 	// Sessions page is open
-	lists, n := make([][]file, len(dirs)), 0
-	for i, d := range dirs {
-		lists[i] = ccFiles("claude", d)
-		n += len(lists[i])
+	lists, n := make([][]file, len(allDirs)), 0
+	for i, d := range allDirs {
+		fs := ccFiles("claude", d)
+		if i >= ownCount && len(fs) > 0 {
+			fs = slices.Clone(fs)
+			for j := range fs {
+				fs[j].readOnly = true
+			}
+		}
+		lists[i] = fs
+		n += len(fs)
 	}
 	// and the answer is the last one when it is the same
 	out := sameFiles{last: keptFiles("claude"), hint: n}
 	owner := takeClaudeOwners()
 	defer putClaudeOwners(owner)
-	for i, d := range dirs {
+	for i, d := range allDirs {
 		for _, f := range lists[i] {
 			// a subagent's key is its session's: it goes where its session is
 			if o, ok := owner[f.key]; ok && o != d {
@@ -1287,6 +1300,27 @@ func Dirs() []string {
 			out = append(out, d)
 		}
 	}
+	// OpenResearch's isolated agent homes
+	for _, db := range openResearchOpenCodeDBs() {
+		if fileExists(db) {
+			out = append(out, filepath.Dir(db))
+		}
+	}
+	for _, d := range openResearchCodexDirs() {
+		if dirOK(filepath.Join(d, "sessions")) || dirOK(filepath.Join(d, "archived_sessions")) {
+			out = append(out, d)
+		}
+	}
+	for _, d := range openResearchClaudeDirs() {
+		if dirOK(filepath.Join(d, "projects")) {
+			out = append(out, d)
+		}
+	}
+	for _, d := range openResearchCursorDirs() {
+		if dirOK(filepath.Join(d, "chats")) {
+			out = append(out, d)
+		}
+	}
 	out = append(out, HermesDirs()...)
 	out = append(out, wslDirs()...)
 	return out
@@ -1351,15 +1385,18 @@ func listCodexFiles() []file {
 	// one folder's listing is the whole of it: copied, it was ~65 MB of
 	// what eight Sessions polls allocated
 	cindy := cindyCodexFiles()
-	if len(cindy) == 0 {
+	orx := openResearchCodexFiles()
+	if len(cindy) == 0 && len(orx) == 0 {
 		return distinctPaths(concatKept("codex", lists...))
 	}
-	// Cindy's after the user's own: a thread the user goes on with in
-	// Cindy is copied from its Codex home into Cindy's, under the same
-	// name (Cindy's copyExternalRolloutAtomically), and a copy that holds
-	// no more than the user's own is the user's own; one Cindy went on
+	// Cindy's and OpenResearch's after the user's own: a thread the user
+	// goes on with in Cindy is copied from its Codex home into Cindy's, under
+	// the same name (Cindy's copyExternalRolloutAtomically), and a copy that
+	// holds no more than the user's own is the user's own; one Cindy went on
 	// with holds the copied calls and is kept for them (distinctCodexFiles)
-	return distinctCodexFiles(distinctPaths(concatKept("codex", append(lists, cindy...)...)))
+	lists = append(lists, cindy...)
+	lists = append(lists, orx...)
+	return distinctCodexFiles(distinctPaths(concatKept("codex", lists...)))
 }
 
 // CodexDirs are every Codex folder of the user's, CodexDir first.

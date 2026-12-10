@@ -41,10 +41,18 @@ func openCodeTranscriptOf(agent string, s Session, add func(bool, Part) bool) er
 		release()
 		mu.Unlock()
 	}()
-	for _, f := range files {
-		if f.m().sid != s.ID {
-			continue
+	var target *file
+	for i := range files {
+		if s.Path != "" && files[i].path == s.Path {
+			target = &files[i]
+			break
 		}
+		if target == nil && files[i].m().sid == s.ID {
+			target = &files[i]
+		}
+	}
+	if target != nil {
+		f := *target
 		if agent == "zcode" {
 			if z, ok := f.m().oc.(zcDB); ok {
 				return zcodeTranscriptRows(z, s.ID, add)
